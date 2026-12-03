@@ -36,15 +36,17 @@ def _session(client: dict):
             timeout=10,
         )
         body = r.text.strip()
-        if body == "Ok.":
+        # qBittorrent >= 5.2 : succès = 204 sans contenu, échec = 401
+        # qBittorrent <  5.2 : succès = 200 "Ok.",        échec = 200 "Fails."
+        # Le cookie de session (SID, ou QBT_SID_<port> depuis 5.2) est
+        # conservé automatiquement par requests.Session.
+        if r.status_code == 401 or body == "Fails.":
+            return None, "Identifiants qBittorrent incorrects"
+        if r.status_code == 403:
+            return None, f"Accès refusé par qBittorrent (IP bannie ?) : {body[:80]}"
+        if r.status_code == 204 or (r.status_code == 200 and body in ("Ok.", "")):
             return s, None
-        if body == "Fails.":
-            return None, "Identifiants incorrects (qBittorrent répond Fails.)"
-        # Certaines versions sans auth retournent directement une page
-        # Si on a un cookie SID, l'auth a quand même fonctionné
-        if "SID" in s.cookies or r.status_code == 200:
-            return s, None
-        return None, f"Réponse inattendue de qBittorrent : {body[:80]}"
+        return None, f"Réponse inattendue de qBittorrent : HTTP {r.status_code} {body[:80]}"
     except requests.exceptions.ConnectionError:
         return None, f"Impossible de joindre qBittorrent à {base} (connexion refusée)"
     except requests.exceptions.Timeout:
@@ -61,6 +63,8 @@ def test_connection(client: dict) -> dict:
     base = _base(client)
     try:
         r = s.get(f"{base}/api/v2/app/version", timeout=5)
+        if r.status_code != 200:
+            return {"ok": False, "message": f"qBittorrent HTTP {r.status_code} sur /app/version"}
         version = r.text.strip()
         if not version:
             return {"ok": False, "message": "Connecté mais réponse vide (version inconnue)"}
@@ -81,13 +85,23 @@ def _send_to_qbt(s, base: str, data: dict, files=None) -> dict:
         body = r.text.strip()
         log.info(f"[qBittorrent] torrents/add → HTTP {r.status_code} : {body!r}")
         cat = data.get("category", "")
-        if body == "Ok.":
-            return {"ok": True, "message": f"Torrent envoyé à qBittorrent ✓ (catégorie : {cat or 'aucune'})"}
+        sent = {"ok": True, "message": f"Torrent envoyé à qBittorrent ✓ (catégorie : {cat or 'aucune'})"}
+        # 409 : aucun torrent ajouté (>= 5.2), souvent car déjà présent
+        if r.status_code == 409:
+            return {"ok": False, "message": "qBittorrent a refusé le torrent (déjà présent ou invalide)"}
+        # 200 = ajouté, 202 = en attente de téléchargement (>= 5.2)
+        if r.status_code not in (200, 202, 204):
+            return {"ok": False, "message": f"qBittorrent HTTP {r.status_code} : {body[:80]}"}
         if body == "Fails.":
             return {"ok": False, "message": "qBittorrent a rejeté le torrent (Fails.)"}
-        if r.status_code == 200:
-            return {"ok": True, "message": f"Torrent envoyé ✓ (réponse : {body[:40] or 'vide'})"}
-        return {"ok": False, "message": f"qBittorrent HTTP {r.status_code} : {body[:80]}"}
+        # >= 5.2 : réponse JSON avec compteurs
+        try:
+            res = r.json()
+        except ValueError:
+            res = None
+        if isinstance(res, dict) and not (res.get("success_count", 0) or res.get("pending_count", 0)):
+            return {"ok": False, "message": "qBittorrent n'a ajouté aucun torrent"}
+        return sent
     except requests.exceptions.ConnectionError:
         return {"ok": False, "message": f"Impossible de joindre qBittorrent à {base}"}
     except Exception as e:
@@ -204,7 +218,7 @@ def create_category(client: dict, name: str, save_path: str = "") -> dict:
                 data={"category": name, "savePath": save_path},
                 timeout=10,
             )
-            if r2.status_code == 200:
+            if r2.status_code in (200, 204):
                 return {"ok": True, "message": f"Catégorie '{name}' mise à jour (chemin : {save_path})"}
             return {"ok": False, "message": f"Impossible de mettre à jour la catégorie : HTTP {r2.status_code}"}
     except Exception:
@@ -217,7 +231,7 @@ def create_category(client: dict, name: str, save_path: str = "") -> dict:
             data={"category": name, "savePath": save_path or ""},
             timeout=10,
         )
-        if r.status_code == 200:
+        if r.status_code in (200, 204):
             return {"ok": True, "message": f"Catégorie '{name}' créée" + (f" (chemin : {save_path})" if save_path else "")}
         return {"ok": False, "message": f"Erreur création catégorie : HTTP {r.status_code} {r.text[:60]}"}
     except Exception as e:

@@ -31,7 +31,7 @@ _stop_event     = threading.Event()
 
 # États qBittorrent qui signifient "téléchargement terminé / en seed"
 _DONE_STATES = {
-    "uploading", "stalledUP", "pausedUP", "forcedUP",
+    "uploading", "stalledUP", "pausedUP", "stoppedUP", "forcedUP",
     "queuedUP", "checkingUP", "completed", "missingFiles",
 }
 
