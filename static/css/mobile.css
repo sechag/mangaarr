@@ -1,0 +1,124 @@
+/* ═══════════════════════════════════════════════════════
+   mobile.css — Adaptation téléphone (aucun effet sur bureau)
+═══════════════════════════════════════════════════════ */
+#mobile-bar, #mobile-backdrop { display: none; }
+
+@media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
+  :root { --mbar-h: calc(52px + env(safe-area-inset-top, 0px)); }
+  html, body { height: auto; min-height: 100%; }
+  body { display: block; }
+
+  /* ── Barre haute + menu tiroir ── */
+  #mobile-bar {
+    display: flex; align-items: center; gap: 12px;
+    position: fixed; top: 0; left: 0; right: 0; height: var(--mbar-h);
+    padding: env(safe-area-inset-top, 0px) 12px 0;
+    background: var(--bg-sidebar); border-bottom: 1px solid var(--border); z-index: 900;
+    font-weight: 700; font-size: 16px; color: var(--text-head);
+  }
+  #mobile-menu-btn {
+    width: 44px; height: 44px; margin-left: -8px; background: none; border: 0;
+    color: var(--text-head); font-size: 24px; cursor: pointer;
+  }
+  #sidebar {
+    width: min(280px, 84vw); z-index: 960; transform: translateX(-100%);
+    visibility: hidden; transition: transform .2s, visibility .2s;
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  body.menu-open { overflow: hidden; }
+  body.menu-open #sidebar { transform: none; visibility: visible; }
+  body.menu-open #mobile-backdrop { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 950; }
+  .nav-item { padding: 12px 16px; font-size: 15px; }
+  #main-content { margin-left: 0; padding-top: var(--mbar-h) !important; overflow: visible !important; min-width: 0; }
+
+  /* ── Pages et en-têtes ── */
+  .page { padding: 16px 12px 32px; max-width: 100%; }
+  .page-header { flex-wrap: wrap; gap: 10px; }
+  .page-header h1 { font-size: 19px; }
+  .header-actions, .form-actions { flex-wrap: wrap; }
+  .settings-card { padding: 16px 14px; }
+  .settings-card div[style*="display:flex"], .modal div[style*="display:flex"] { flex-wrap: wrap; }
+  .hint, .hint code, .connection-url, .source-url, .collection-name { overflow-wrap: anywhere; }
+
+  /* ── Tactile : champs 16px (évite le zoom iOS), cibles plus grandes ── */
+  input:not([type=checkbox]):not([type=radio]), select, textarea { font-size: 16px !important; max-width: 100%; }
+  .select-input { min-width: 0; }
+  .btn { min-height: 40px; justify-content: center; }
+  .btn-sm { min-height: 36px; }
+  .page-btn { min-width: 40px; height: 40px; }
+  .pagination { flex-wrap: wrap; }
+  input[type=checkbox] { min-width: 18px; min-height: 18px; }
+  .toggle input { min-width: 0; min-height: 0; }
+
+  .collection-controls .search-input { flex: 1 1 100%; min-width: 0; }
+  .collection-controls .select-input { flex: 1 1 40%; }
+
+  /* ── Collection ── */
+  .series-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+  .series-card-body { padding: 8px; }
+
+  /* ── Listes ── */
+  .connection-card, .source-card-header, .tag-score-item, .add-tag-row, .add-keyword-row { flex-wrap: wrap; }
+  .connection-info, .source-info { min-width: 0; }
+  .tag-score-bar { display: none; }
+  .log-entry { flex-wrap: wrap; gap: 4px 10px; }
+  .log-message { flex-basis: 100%; overflow-wrap: anywhere; }
+
+  /* ── File d'attente : une carte par ligne ── */
+  .queue-table-wrap { background: none; border: 0; overflow: visible; }
+  .queue-table, .queue-table tbody { display: block; width: 100%; }
+  .queue-table thead { display: block; }
+  .queue-table thead tr { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: none; border: 0; margin-bottom: 8px; }
+  .queue-table th { display: none; width: auto !important; padding: 8px 10px; background: var(--bg-input); border-radius: var(--radius); }
+  .queue-table th.queue-th-sortable, .queue-table th:has(input) { display: block; }
+  .queue-table tbody tr {
+    display: block; background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: var(--radius); margin-bottom: 8px; padding: 8px 12px;
+  }
+  .queue-table td { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+  .queue-table td[data-label]::before { content: attr(data-label); flex: 0 0 82px; font-size: 10px; text-transform: uppercase; color: var(--text-dim); }
+  .queue-table td > * { max-width: 100%; }
+  .queue-filename { max-width: none; }
+  table:not(.queue-table) { display: block; max-width: 100%; overflow-x: auto; }
+
+  /* ── Fenêtres modales ── */
+  .modal-overlay { align-items: flex-end; }
+  .modal {
+    width: 100% !important; max-width: 100% !important; max-height: 92dvh !important;
+    overflow-y: auto; border-radius: 14px 14px 0 0;
+  }
+  .modal-header, .modal-body, .modal-footer { padding-left: 14px; padding-right: 14px; }
+  .modal-footer { flex-wrap: wrap; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+  .task-toast { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+
+  /* ── Page série ── */
+  .breadcrumb { padding: 12px 12px 0; flex-wrap: wrap; }
+  .series-hero { padding: 16px 12px; min-height: 0; }
+  .hero-content { flex-direction: column; align-items: center; gap: 14px; }
+  .hero-cover-wrap { width: 140px; }
+  .hero-info { width: 100%; }
+  .hero-title { font-size: 21px; overflow-wrap: anywhere; }
+  .hero-info div, .hero-links { flex-wrap: wrap; }
+  .hero-disk-path { max-width: 100%; }
+  .series-section { padding: 18px 12px; }
+  .section-header-row { flex-wrap: wrap; }
+  .books-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+  .book-edit-btn { opacity: 1 !important; min-width: 34px; min-height: 34px; }
+
+  /* ── Découverte (Torrent / ED2K) : panneaux empilés ── */
+  .discover-layout { flex-direction: column; height: auto; overflow: visible; }
+  .discover-left { width: 100%; min-width: 0; border-right: 0; overflow: visible; }
+  .series-list { max-height: 45vh; max-height: 45dvh; border-bottom: 4px solid var(--border); }
+  .discover-right { overflow: visible; padding: 16px 12px 32px; scroll-margin-top: var(--mbar-h); min-width: 0; }
+  .releases-header, .releases-title, .release-card-row { flex-wrap: wrap; gap: 8px; }
+  .discover-right * { overflow-wrap: anywhere; }
+
+  /* ── Comparaison eBDZ ── */
+  .compare-header, .compare-toolbar { flex-wrap: wrap; }
+  .toolbar-sep { display: none; }
+  .compare-wrap { padding: 16px 12px 32px; }
+  .compare-header h1 { font-size: 19px; }
+  .compare-toolbar { padding: 12px; }
+
+  .connection-info { flex-basis: calc(100% - 60px); }
+}

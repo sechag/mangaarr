@@ -2,6 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>eBDZ — MangaArr</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -405,6 +406,19 @@
     ::-webkit-scrollbar { width: 5px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+      /* ── Téléphone ── */
+    @media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
+      body { height: 100vh; height: 100dvh; }
+      #toolbar { flex-wrap: wrap; padding: 8px; gap: 6px; }
+      #toolbar a.back-home, .tb-btn { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; min-width: 40px; }
+      #url-bar { order: 10; flex: 1 1 70%; min-height: 40px; }
+      #url-bar + .tb-btn { order: 11; flex: 1; }
+      #btn-toggle-sidebar { margin-left: auto; }
+      #nav-status { display: none; }
+      input, select, textarea { font-size: 16px !important; max-width: 100%; }
+      #left-sidebar { position: absolute; inset: 0; width: 100%; z-index: 90; overflow-y: auto; }
+      #left-sidebar > * { flex-shrink: 0; }
+    }
   </style>
 </head>
 <body>
@@ -622,6 +636,9 @@
     sidebar.classList.toggle('collapsed');
     document.getElementById('btn-toggle-sidebar').classList.toggle('active');
   }
+
+  // Sur téléphone, le panneau série est fermé au départ pour laisser la page visible
+  if (matchMedia('(max-width: 768px)').matches) sidebar.classList.add('collapsed');
 
   // ════════════════════════════════
   // Series selection
