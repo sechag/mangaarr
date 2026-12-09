@@ -297,8 +297,11 @@ def organize_file(item: dict | None = None, filepath: str | None = None) -> dict
         try:
             import renamer as _r, profiles as _p
             tag          = _p.detect_tag(filename)
+            tag_label    = _p.tags_label(filename, tag)
             if tag == "Notag" and src_path.lower().endswith(".cbz"):
-                tag = _p.detect_tag_from_cbz(src_path)
+                _cbz_tags = _p.detect_tags_from_cbz(src_path)
+                if _cbz_tags:
+                    tag, tag_label = _cbz_tags[0], "-".join(_cbz_tags)
             folder_name  = os.path.basename(dest_folder)
             fmt          = _r.get_rename_format()
             _t_clean     = str(tome_number).lstrip("Tt").lstrip("0") or "0"
@@ -307,7 +310,7 @@ def organize_file(item: dict | None = None, filepath: str | None = None) -> dict
                 series_arg = _r.clean_title(_r.extract_leading_article(folder_name))
             else:
                 series_arg = _r.clean_title_readable(_r.extract_leading_article(folder_name))
-            dest_filename = _r.build_filename(series_arg, tome_str, tag, format_id=fmt)
+            dest_filename = _r.build_filename(series_arg, tome_str, tag_label, format_id=fmt)
         except Exception as e:
             log(f"Renommage échoué ({e}), nom original conservé")
 
@@ -355,8 +358,11 @@ def organize_file(item: dict | None = None, filepath: str | None = None) -> dict
         try:
             import renamer as _r, profiles as _p
             tag          = _p.detect_tag(os.path.basename(working_path))
+            tag_label    = _p.tags_label(os.path.basename(working_path), tag)
             if tag == "Notag" and working_path.lower().endswith(".cbz"):
-                tag = _p.detect_tag_from_cbz(working_path)
+                _cbz_tags = _p.detect_tags_from_cbz(working_path)
+                if _cbz_tags:
+                    tag, tag_label = _cbz_tags[0], "-".join(_cbz_tags)
             fmt          = _r.get_rename_format()
             _t_clean     = str(tome_number).lstrip("Tt").lstrip("0") or "0"
             tome_str     = f"T{int(_t_clean):02d}"
@@ -364,7 +370,7 @@ def organize_file(item: dict | None = None, filepath: str | None = None) -> dict
                 series_arg = _r.clean_title(_r.extract_leading_article(folder_name))
             else:
                 series_arg = _r.clean_title_readable(_r.extract_leading_article(folder_name))
-            dest_filename = _r.build_filename(series_arg, tome_str, tag, format_id=fmt)
+            dest_filename = _r.build_filename(series_arg, tome_str, tag_label, format_id=fmt)
             dest_path     = os.path.join(dest_folder, dest_filename)
             if working_path != dest_path:
                 if os.path.exists(dest_path) and mm.get("auto_replace", True):

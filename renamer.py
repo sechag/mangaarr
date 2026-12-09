@@ -196,7 +196,7 @@ def rename_file(old_path: str, series_folder_name: str) -> dict:
     tag        = profiles.detect_tag(filename)
     fmt        = get_rename_format()
     series_arg = series if fmt == 3 else clean_title_readable(series_raw)
-    new_name   = build_filename(series_arg, tome, tag, format_id=fmt)
+    new_name   = build_filename(series_arg, tome, profiles.tags_label(filename, tag), format_id=fmt)
     new_path   = os.path.join(folder, new_name)
 
     if old_path == new_path:
@@ -248,6 +248,23 @@ def rename_file(old_path: str, series_folder_name: str) -> dict:
     except Exception as e:
         config.add_log(f"Erreur renommage {filename}: {e}", "error")
         return {"status": "error", "reason": str(e), "file": filename}
+
+
+def swap_tag_in_filename(filename: str, new_label: str) -> str | None:
+    """
+    Remplace uniquement la partie tag d'un nom déjà au format MangaArr
+    (formats 1, 2 et 3). Retourne None si le nom n'est pas reconnu.
+    """
+    m = re.match(r"^(.+?\.T\d{2,3}\.FRENCH\.CBZ\.eBook-)(.+)(\.cbz)$", filename, re.IGNORECASE)
+    if m:
+        return f"{m.group(1)}{new_label.replace(' ', '.')}{m.group(3)}"
+    m = re.match(r"^(.+?\s+Tome\s+\d{1,3}\s+\()(.+?)(\)\.cbz)$", filename, re.IGNORECASE)
+    if m:
+        return f"{m.group(1)}{new_label}{m.group(3)}"
+    m = re.match(r"^(Tome\s+\d{1,3}\s+\()(.+?)(\)\.cbz)$", filename, re.IGNORECASE)
+    if m:
+        return f"{m.group(1)}{new_label}{m.group(3)}"
+    return None
 
 
 def _find_existing_tome(folder: str, series: str | None, tome: str) -> str | None:

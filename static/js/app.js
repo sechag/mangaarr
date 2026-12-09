@@ -493,6 +493,74 @@ function renderRepairResult(s) {
 }
 
 // ══════════════════════════════════════════════════════════
+// CORRECTION DES DOUBLES TAGS
+// ══════════════════════════════════════════════════════════
+
+let _tagfixPollTimer = null;
+
+async function startTagFix(dryRun) {
+  if (!dryRun && !confirm(
+    'Renommer les fichiers concernés ?\n\n' +
+    'Le tag manquant sera ajouté au nom (ex. …-Paprika.cbz → …-TONER-Paprika.cbz).\n' +
+    'Lancez d\'abord « Analyser » pour vérifier la liste.'
+  )) return;
+
+  const d = await api('/media/tagfix-scan', 'POST', { dry_run: dryRun });
+  if (!d.ok) { showToast(d.message || 'Erreur au lancement'); return; }
+
+  document.getElementById('btn-tagfix-dry').disabled = true;
+  document.getElementById('btn-tagfix-run').disabled = true;
+  document.getElementById('tagfix-progress').style.display = '';
+  document.getElementById('tagfix-result').style.display = 'none';
+  document.getElementById('tagfix-progress-fill').style.width = '2%';
+  document.getElementById('tagfix-progress-label').textContent = 'Analyse de la collection…';
+  clearInterval(_tagfixPollTimer);
+  _tagfixPollTimer = setInterval(pollTagFixStatus, 1000);
+}
+
+async function pollTagFixStatus() {
+  const s = await api('/media/tagfix-status');
+  const fill  = document.getElementById('tagfix-progress-fill');
+  const label = document.getElementById('tagfix-progress-label');
+  if (s.running) {
+    const pct = s.total ? Math.round((s.done / s.total) * 100) : 5;
+    fill.style.width = Math.max(pct, 5) + '%';
+    label.textContent = s.total ? `${s.done} / ${s.total} — ${s.current || s.label || ''}` : (s.label || 'Analyse…');
+    return;
+  }
+  clearInterval(_tagfixPollTimer);
+  _tagfixPollTimer = null;
+  fill.style.width = '100%';
+  label.textContent = s.label || 'Terminé';
+  document.getElementById('btn-tagfix-dry').disabled = false;
+  document.getElementById('btn-tagfix-run').disabled = false;
+  setTimeout(() => { document.getElementById('tagfix-progress').style.display = 'none'; }, 3000);
+
+  const box = document.getElementById('tagfix-result');
+  const summary = document.getElementById('tagfix-result-summary');
+  const details = document.getElementById('tagfix-result-details');
+  box.style.display = '';
+  if (!s.detected) {
+    summary.textContent = '✓ Aucun fichier à corriger.';
+    summary.style.color = 'var(--success)';
+    details.innerHTML = '';
+    return;
+  }
+  summary.style.color = '';
+  summary.textContent = s.dry_run
+    ? `${s.detected} fichier(s) à renommer (analyse seule — rien n'a été modifié)`
+    : `${s.repaired} / ${s.detected} fichier(s) renommé(s)` + (s.errors?.length ? ` — ${s.errors.length} erreur(s)` : '');
+  const icon = { detected: '🔎', repaired: '✅', error: '❌' };
+  details.innerHTML = (s.files || []).map(f => `
+    <div style="padding:5px 16px;border-bottom:1px solid var(--border)">
+      <div>${icon[f.status] || '•'} <span style="color:var(--text-dim)">${esc(f.series)}</span></div>
+      <div style="word-break:break-all;color:var(--text-dim)">${esc(f.filename)}</div>
+      <div style="word-break:break-all">→ ${esc(f.new_filename)}</div>
+      ${f.message ? `<div style="color:var(--danger)">${esc(f.message)}</div>` : ''}
+    </div>`).join('');
+}
+
+// ══════════════════════════════════════════════════════════
 // RENOMMAGE BIBLIOTHÈQUE
 // ══════════════════════════════════════════════════════════
 

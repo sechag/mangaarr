@@ -66,6 +66,94 @@ def detect_tag(filename: str) -> str:
     return "Notag"
 
 
+_TOME_ZONE = re.compile(
+    r"(?:[.\-_\s]t\d{1,3}(?![a-z0-9])|\btome[.\-_\s]*\d{1,3}\b|\bvol(?:ume)?[.\-_\s]*\d{1,3}\b)")
+
+
+def detect_tags(filename: str) -> list:
+    """
+    Détecte TOUS les tags de release présents dans un nom de fichier
+    (ex. "…eBook-TONER-Paprika.cbz" -> ["TONER", "Paprika"]), dans l'ordre
+    où ils apparaissent dans le nom. Le tag principal retourné par detect_tag()
+    (celui utilisé pour les scores) en fait toujours partie.
+    Les tags supplémentaires ne sont cherchés qu'APRÈS le numéro de tome,
+    pour ne pas confondre un mot du titre (« Lisa », « Ip Man »…) avec un tag.
+    Retourne [] si aucun tag reconnu.
+    """
+    primary = detect_tag(filename)
+    if primary == "Notag":
+        return []
+
+    text = normalize(filename).lower()
+    text = re.sub(r"[\(\)\[\]]", " ", text)
+    m = _TOME_ZONE.search(text)
+    zone_start = m.end() if m else 0
+
+    names = [t["name"] for t in get_tags()] + list(config.get_known_tags())
+    found = []   # (start, end, tag canonique)
+    seen = set()
+    for tag in names:
+        if tag == "Notag" or tag.lower() in seen:
+            continue
+        seen.add(tag.lower())
+        tag_norm = normalize(tag).lower()
+        mm = re.search(rf"(?<![a-z0-9]){re.escape(tag_norm)}(?![a-z0-9])", text[zone_start:])
+        if mm:
+            found.append((zone_start + mm.start(), zone_start + mm.end(), _resolve_neo(tag, text)))
+
+    # Retire les tags inclus dans un tag plus long (Paprika dans Paprika+,
+    # RIP-Club dans NEO.RIP-Club…)
+    found = [f for f in found
+             if not any(o is not f and o[0] <= f[0] and f[1] <= o[1] and (o[1] - o[0]) > (f[1] - f[0])
+                        for o in found)]
+    found.sort(key=lambda f: f[0])
+
+    # Le tag principal est toujours conservé, même s'il est hors de la zone
+    # après le tome (position cherchée dans tout le nom)
+    if primary.lower() not in [f[2].lower() for f in found]:
+        pn = normalize(primary).lower()
+        mp = re.search(rf"(?<![a-z0-9]){re.escape(pn)}(?![a-z0-9])", text)
+        found.append((mp.start() if mp else 0, mp.end() if mp else 0, primary))
+        found.sort(key=lambda f: f[0])
+
+    out = []
+    for _, _, tag in found:
+        if tag.lower() not in [t.lower() for t in out]:
+            out.append(tag)
+    return out
+
+
+def tags_label(filename: str, fallback_tag: str = "") -> str:
+    """
+    Texte du tag à écrire dans le nom de fichier : "TONER-Paprika" s'il y a
+    deux tags, "Paprika" s'il n'y en a qu'un, sinon fallback_tag ou "Notag".
+    """
+    tags = detect_tags(filename)
+    if tags:
+        return "-".join(tags)
+    return fallback_tag or "Notag"
+
+
+def detect_tags_from_cbz(filepath: str) -> list:
+    """Comme detect_tag_from_cbz, mais retourne tous les tags trouvés."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(filepath, "r") as zf:
+            dirs = set()
+            for name in zf.namelist():
+                parts = name.replace("\\", "/").split("/")
+                if len(parts) >= 2:
+                    dirs.add(parts[0])
+        best = []
+        for d in sorted(dirs):
+            tags = detect_tags(d)
+            if len(tags) > len(best):
+                best = tags
+        return best
+    except Exception:
+        return []
+
+
 def detect_tag_from_cbz(filepath: str) -> str:
     """
     Ouvre un CBZ (ZIP) et cherche un tag connu dans les noms de dossiers internes.

@@ -131,7 +131,8 @@ def process_file(src_path: str, series_folder_name: str) -> dict:
         tag          = profiles.detect_tag(os.path.basename(src_path))
         tome_tag     = renamer.detect_tome(os.path.basename(src_path)) or "T00"
         series_clean = renamer.clean_title(renamer.extract_leading_article(series_folder_name))
-        final_name   = renamer.build_filename(series_clean, tome_tag, tag)
+        final_name   = renamer.build_filename(
+            series_clean, tome_tag, profiles.tags_label(os.path.basename(src_path), tag))
     else:
         final_name = src_base + ".cbz"
 

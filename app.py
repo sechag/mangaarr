@@ -1973,6 +1973,133 @@ def api_repair_scan():
     return jsonify({"ok": True})
 
 
+# ── Correction des doubles tags (ex. TONER-Paprika) ──────────────────────
+_tagfix_task = {
+    "running": False, "dry_run": False, "label": "",
+    "current": "", "done": 0, "total": 0,
+    "detected": 0, "repaired": 0, "errors": [], "files": [],
+}
+
+
+def _set_tagfix(**kw):
+    with _repair_lock:
+        _tagfix_task.update(kw)
+
+
+def _tagfix_candidates(lib_root: str) -> list:
+    """
+    Fichiers au format MangaArr dont le nom d'origine (dossier interne du CBZ)
+    contenait plus de tags que le nom actuel.
+    Retourne [{series, filename, path, new_filename, old_tags, new_tags}].
+    """
+    out = []
+    if not os.path.isdir(lib_root):
+        return out
+    for entry in sorted(os.listdir(lib_root)):
+        series_dir = os.path.join(lib_root, entry)
+        if not os.path.isdir(series_dir):
+            continue
+        for root, _, fns in os.walk(series_dir):
+            for fn in sorted(fns):
+                if not fn.lower().endswith(".cbz"):
+                    continue
+                parsed = renamer.parse_existing_filename(fn)
+                if not parsed:
+                    continue
+                fp = os.path.join(root, fn)
+                try:
+                    cur = profiles.detect_tags(parsed["tag"]) or []
+                    orig = profiles.detect_tags_from_cbz(fp)
+                except Exception:
+                    continue
+                cur_l = [t.lower() for t in cur]
+                if not orig or not cur_l:
+                    continue
+                # Les tags actuels doivent faire partie des tags d'origine, et il doit en manquer
+                if not set(cur_l) <= {t.lower() for t in orig}:
+                    continue
+                missing = [t for t in orig if t.lower() not in cur_l]
+                if not missing:
+                    continue
+                new_tags = list(orig)   # ordre du nom d'origine
+                new_fn = renamer.swap_tag_in_filename(fn, "-".join(new_tags))
+                if not new_fn or new_fn == fn:
+                    continue
+                out.append({"series": entry, "filename": fn, "path": fp,
+                            "new_filename": new_fn, "old_tags": cur, "new_tags": new_tags})
+    return out
+
+
+@app.route("/api/media/tagfix-scan", methods=["POST"])
+def api_tagfix_scan():
+    """
+    Retrouve les fichiers renommés avec un seul tag alors que leur nom d'origine
+    (conservé comme dossier dans le CBZ) en contenait deux, et les renomme.
+    Body : {"dry_run": bool}
+    """
+    d       = request.json or {}
+    dry_run = bool(d.get("dry_run", True))
+
+    with _repair_lock:
+        if _tagfix_task["running"]:
+            return jsonify({"ok": False, "message": "Un scan est déjà en cours"})
+        _tagfix_task.update(
+            running=True, dry_run=dry_run, label="Analyse de la collection…",
+            current="", done=0, total=0, detected=0, repaired=0, errors=[], files=[],
+        )
+
+    def _run():
+        import image_cache as _ic
+        try:
+            cands = []
+            for lib in lib_mgr.get_libraries():
+                cands += _tagfix_candidates(lib["path"])
+            _set_tagfix(
+                detected=len(cands), total=len(cands),
+                files=[{"series": c["series"], "filename": c["filename"],
+                        "new_filename": c["new_filename"], "status": "detected"} for c in cands],
+            )
+            if dry_run:
+                _set_tagfix(running=False,
+                            label=f"Analyse terminée — {len(cands)} fichier(s) à renommer")
+                return
+            repaired, errors = 0, []
+            for i, c in enumerate(cands):
+                _set_tagfix(current=f"{c['series']} / {c['filename']}", done=i)
+                new_path = os.path.join(os.path.dirname(c["path"]), c["new_filename"])
+                with _repair_lock:
+                    entry = _tagfix_task["files"][i]
+                try:
+                    if os.path.exists(new_path):
+                        raise FileExistsError("un fichier portant le nouveau nom existe déjà")
+                    os.rename(c["path"], new_path)
+                    config.add_log(f"[Tags] {c['series']} : {c['filename']} → {c['new_filename']}", "info")
+                    try:
+                        _ic.clear_cache(lib_mgr._series_id(os.path.dirname(c["path"])))
+                    except Exception:
+                        pass
+                    repaired += 1
+                    entry["status"] = "repaired"
+                except Exception as e:
+                    entry["status"], entry["message"] = "error", str(e)
+                    errors.append(f"{c['filename']}: {e}")
+                _set_tagfix(repaired=repaired, errors=errors, done=i + 1)
+            _set_tagfix(running=False, current="",
+                        label=f"Terminé — {repaired} fichier(s) renommé(s)"
+                              + (f", {len(errors)} erreur(s)" if errors else ""))
+        except Exception as e:
+            _set_tagfix(running=False, label=f"Erreur : {e}")
+
+    threading.Thread(target=_run, daemon=True).start()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/media/tagfix-status")
+def api_tagfix_status():
+    with _repair_lock:
+        return jsonify(dict(_tagfix_task))
+
+
 @app.route("/api/media/repair-status")
 def api_repair_status():
     with _repair_lock:
@@ -2155,7 +2282,9 @@ def api_rename_tome(series_slug):
         tome_str = f"T{int(t_clean):02d}"
 
         series_clean  = renamer.clean_title(renamer.extract_leading_article(series_info["name"]))
-        new_filename  = renamer.build_filename(series_clean, tome_str, tag)
+        # Si le tag n'est pas forcé par l'utilisateur, on garde tous les tags du nom
+        tag_label     = tag if new_tag else profiles.tags_label(old_filename, tag)
+        new_filename  = renamer.build_filename(series_clean, tome_str, tag_label)
         new_path      = os.path.join(series_info["path"], new_filename)
 
         if os.path.abspath(old_path) == os.path.abspath(new_path):
