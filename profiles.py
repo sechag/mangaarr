@@ -76,18 +76,21 @@ def detect_tags(filename: str) -> list:
     (ex. "…eBook-TONER-Paprika.cbz" -> ["TONER", "Paprika"]), dans l'ordre
     où ils apparaissent dans le nom. Le tag principal retourné par detect_tag()
     (celui utilisé pour les scores) en fait toujours partie.
-    Les tags supplémentaires ne sont cherchés qu'APRÈS le numéro de tome,
-    pour ne pas confondre un mot du titre (« Lisa », « Ip Man »…) avec un tag.
+    Avant le numéro de tome (le titre), seuls les tags entre crochets ou
+    parenthèses sont retenus, pour ne pas confondre un mot du titre
+    (« Lisa », « Ip Man »…) avec un tag ; après le tome, tout tag connu compte.
     Retourne [] si aucun tag reconnu.
     """
     primary = detect_tag(filename)
     if primary == "Notag":
         return []
 
-    text = normalize(filename).lower()
-    text = re.sub(r"[\(\)\[\]]", " ", text)
+    raw = normalize(filename).lower()
+    text = re.sub(r"[\(\)\[\]]", " ", raw)           # même longueur que raw
     m = _TOME_ZONE.search(text)
     zone_start = m.end() if m else 0
+    groups = [g.span() for g in re.finditer(r"[\[\(][^\]\)]*[\]\)]", raw)]
+    in_group = lambda pos: any(a <= pos < b for a, b in groups)
 
     names = [t["name"] for t in get_tags()] + list(config.get_known_tags())
     found = []   # (start, end, tag canonique)
@@ -97,9 +100,10 @@ def detect_tags(filename: str) -> list:
             continue
         seen.add(tag.lower())
         tag_norm = normalize(tag).lower()
-        mm = re.search(rf"(?<![a-z0-9]){re.escape(tag_norm)}(?![a-z0-9])", text[zone_start:])
-        if mm:
-            found.append((zone_start + mm.start(), zone_start + mm.end(), _resolve_neo(tag, text)))
+        for mm in re.finditer(rf"(?<![a-z0-9]){re.escape(tag_norm)}(?![a-z0-9])", text):
+            if mm.start() >= zone_start or in_group(mm.start()):
+                found.append((mm.start(), mm.end(), _resolve_neo(tag, text)))
+                break
 
     # Retire les tags inclus dans un tag plus long (Paprika dans Paprika+,
     # RIP-Club dans NEO.RIP-Club…)
