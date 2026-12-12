@@ -250,20 +250,32 @@ def rename_file(old_path: str, series_folder_name: str) -> dict:
         return {"status": "error", "reason": str(e), "file": filename}
 
 
+_TAG_PATTERNS = (
+    re.compile(r"^(.+?\.T\d{2,3}\.FRENCH\.CBZ\.eBook-)(.+)(\.cbz)$", re.IGNORECASE),
+    re.compile(r"^(.+?\s+Tome\s+\d{1,3}\s+\()(.+?)(\)\.cbz)$", re.IGNORECASE),
+    re.compile(r"^(Tome\s+\d{1,3}\s+\()(.+?)(\)\.cbz)$", re.IGNORECASE),
+)
+
+
+def extract_tag_part(filename: str) -> str | None:
+    """Texte brut de la partie tag d'un nom au format MangaArr (None si non reconnu)."""
+    for i, rx in enumerate(_TAG_PATTERNS):
+        m = rx.match(filename)
+        if m:
+            return m.group(2).replace(".", " ") if i == 0 else m.group(2)
+    return None
+
+
 def swap_tag_in_filename(filename: str, new_label: str) -> str | None:
     """
     Remplace uniquement la partie tag d'un nom déjà au format MangaArr
     (formats 1, 2 et 3). Retourne None si le nom n'est pas reconnu.
     """
-    m = re.match(r"^(.+?\.T\d{2,3}\.FRENCH\.CBZ\.eBook-)(.+)(\.cbz)$", filename, re.IGNORECASE)
-    if m:
-        return f"{m.group(1)}{new_label.replace(' ', '.')}{m.group(3)}"
-    m = re.match(r"^(.+?\s+Tome\s+\d{1,3}\s+\()(.+?)(\)\.cbz)$", filename, re.IGNORECASE)
-    if m:
-        return f"{m.group(1)}{new_label}{m.group(3)}"
-    m = re.match(r"^(Tome\s+\d{1,3}\s+\()(.+?)(\)\.cbz)$", filename, re.IGNORECASE)
-    if m:
-        return f"{m.group(1)}{new_label}{m.group(3)}"
+    for i, rx in enumerate(_TAG_PATTERNS):
+        m = rx.match(filename)
+        if m:
+            label = new_label.replace(" ", ".") if i == 0 else new_label
+            return f"{m.group(1)}{label}{m.group(3)}"
     return None
 
 

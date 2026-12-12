@@ -556,6 +556,7 @@ async function pollTagFixStatus() {
       <div>${icon[f.status] || '•'} <span style="color:var(--text-dim)">${esc(f.series)}</span></div>
       <div style="word-break:break-all;color:var(--text-dim)">${esc(f.filename)}</div>
       <div style="word-break:break-all">→ ${esc(f.new_filename)}</div>
+      ${f.origin_name ? `<div style="color:var(--text-dim)">d'après : ${f.origin === 'historique' ? 'historique — ' : ''}${esc(f.origin_name)}</div>` : ''}
       ${f.message ? `<div style="color:var(--danger)">${esc(f.message)}</div>` : ''}
     </div>`).join('');
 }

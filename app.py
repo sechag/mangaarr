@@ -1986,13 +1986,33 @@ def _set_tagfix(**kw):
         _tagfix_task.update(kw)
 
 
-def _tagfix_candidates(lib_root: str) -> list:
+def _tagfix_history_index() -> dict:
     """
-    Fichiers au format MangaArr dont le nom d'origine (dossier interne du CBZ)
-    contenait plus de tags que le nom actuel.
-    Retourne [{series, filename, path, new_filename, old_tags, new_tags}].
+    Noms d'origine connus par l'historique des tomes (queue.json), indexés par
+    nom de fichier final : {dest_filename en minuscules: [noms d'origine]}.
+    """
+    idx = {}
+    for item in queue_manager.get_queue():
+        h = item.get("history") or {}
+        dest = (h.get("dest_filename") or os.path.basename(h.get("dest_path", "") or "")).lower()
+        if not dest:
+            continue
+        for n in (h.get("source_file"), item.get("filename")):
+            if n and n not in idx.setdefault(dest, []):
+                idx[dest].append(n)
+    return idx
+
+
+def _tagfix_candidates(lib_root: str, history_idx: dict = None) -> list:
+    """
+    Fichiers au format MangaArr dont le nom d'origine contenait des tags absents
+    du nom actuel (un tag perdu, ou « Notag » parce que le tag n'était pas encore
+    connu). Le nom d'origine est cherché dans le dossier interne du CBZ puis dans
+    l'historique des tomes.
+    Retourne [{series, filename, path, new_filename, old_tags, new_tags, origin, origin_name}].
     """
     out = []
+    history_idx = history_idx or {}
     if not os.path.isdir(lib_root):
         return out
     for entry in sorted(os.listdir(lib_root)):
@@ -2003,30 +2023,50 @@ def _tagfix_candidates(lib_root: str) -> list:
             for fn in sorted(fns):
                 if not fn.lower().endswith(".cbz"):
                     continue
-                parsed = renamer.parse_existing_filename(fn)
-                if not parsed:
+                cur_raw = renamer.extract_tag_part(fn)
+                if cur_raw is None:
                     continue
+                cur_raw = cur_raw.strip()
                 fp = os.path.join(root, fn)
                 try:
-                    cur = profiles.detect_tags(parsed["tag"]) or []
-                    orig = profiles.detect_tags_from_cbz(fp)
+                    cur = profiles.detect_tags(cur_raw) or []
                 except Exception:
                     continue
-                cur_l = [t.lower() for t in cur]
-                if not orig or not cur_l:
+                # Tag actuel non reconnu et différent de « Notag » : on n'y touche pas
+                if not cur and cur_raw.lower() != "notag":
                     continue
-                # Les tags actuels doivent faire partie des tags d'origine, et il doit en manquer
-                if not set(cur_l) <= {t.lower() for t in orig}:
+                cur_l = {t.lower() for t in cur}
+
+                # Sources du nom d'origine : (tags, origine, nom)
+                sources = []
+                try:
+                    tags = profiles.detect_tags_from_cbz(fp)
+                    if tags:
+                        sources.append((tags, "cbz", "dossier interne du CBZ"))
+                except Exception:
+                    pass
+                for name in history_idx.get(fn.lower(), []):
+                    tags = profiles.detect_tags(name)
+                    if tags:
+                        sources.append((tags, "historique", name))
+
+                best = None
+                for tags, origin, name in sources:
+                    if not cur_l <= {t.lower() for t in tags}:
+                        continue                      # incohérent avec le nom actuel
+                    if {t.lower() for t in tags} <= cur_l:
+                        continue                      # rien à ajouter
+                    if best is None or len(tags) > len(best[0]):
+                        best = (tags, origin, name)
+                if not best:
                     continue
-                missing = [t for t in orig if t.lower() not in cur_l]
-                if not missing:
-                    continue
-                new_tags = list(orig)   # ordre du nom d'origine
+                new_tags, origin, origin_name = best
                 new_fn = renamer.swap_tag_in_filename(fn, "-".join(new_tags))
                 if not new_fn or new_fn == fn:
                     continue
                 out.append({"series": entry, "filename": fn, "path": fp,
-                            "new_filename": new_fn, "old_tags": cur, "new_tags": new_tags})
+                            "new_filename": new_fn, "old_tags": cur, "new_tags": list(new_tags),
+                            "origin": origin, "origin_name": origin_name})
     return out
 
 
@@ -2052,12 +2092,14 @@ def api_tagfix_scan():
         import image_cache as _ic
         try:
             cands = []
+            hidx = _tagfix_history_index()
             for lib in lib_mgr.get_libraries():
-                cands += _tagfix_candidates(lib["path"])
+                cands += _tagfix_candidates(lib["path"], hidx)
             _set_tagfix(
                 detected=len(cands), total=len(cands),
                 files=[{"series": c["series"], "filename": c["filename"],
-                        "new_filename": c["new_filename"], "status": "detected"} for c in cands],
+                        "new_filename": c["new_filename"], "status": "detected",
+                        "origin": c["origin"], "origin_name": c["origin_name"]} for c in cands],
             )
             if dry_run:
                 _set_tagfix(running=False,
@@ -2074,6 +2116,10 @@ def api_tagfix_scan():
                         raise FileExistsError("un fichier portant le nouveau nom existe déjà")
                     os.rename(c["path"], new_path)
                     config.add_log(f"[Tags] {c['series']} : {c['filename']} → {c['new_filename']}", "info")
+                    try:
+                        queue_manager.update_history_dest(c["path"], new_path)
+                    except Exception:
+                        pass
                     try:
                         _ic.clear_cache(lib_mgr._series_id(os.path.dirname(c["path"])))
                     except Exception:

@@ -149,6 +149,21 @@ def update_status(filehash: str, status: str, history: dict = None):
                     item["history"] = history
         _save(items)
 
+def update_history_dest(old_path: str, new_path: str):
+    """Met à jour dest_path / dest_filename de l'historique après un renommage."""
+    old_n = os.path.normpath(old_path)
+    with _queue_lock:
+        items = _load()
+        changed = False
+        for item in items:
+            h = item.get("history") or {}
+            if h.get("dest_path") and os.path.normpath(h["dest_path"]) == old_n:
+                h["dest_path"] = new_path
+                h["dest_filename"] = os.path.basename(new_path)
+                changed = True
+        if changed:
+            _save(items)
+
 def remove_done(older_than_days: int = 7, source_filter: str = None):
     """
     Supprime les items terminés depuis plus de N jours.
