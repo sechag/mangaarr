@@ -164,6 +164,39 @@ def update_history_dest(old_path: str, new_path: str):
         if changed:
             _save(items)
 
+def sync_tag_labels(index: dict, apply: bool = False) -> int:
+    """
+    Aligne le tag affiché des tomes terminés sur le nom du fichier final.
+    index : {nom de fichier final en minuscules: (tags complets, tag principal)}.
+    - tag_label reçoit les tags complets (ex. "TONER-Paprika") pour l'affichage ;
+    - tag n'est corrigé que s'il était vide ou « Notag ».
+    Retourne le nombre de lignes concernées.
+    """
+    n = 0
+    with _queue_lock:
+        items = _load()
+        for item in items:
+            h = item.get("history") or {}
+            fn = (h.get("dest_filename") or os.path.basename(h.get("dest_path", "") or "")).lower()
+            entry = index.get(fn) if fn else None
+            if not entry:
+                continue
+            label, primary = entry
+            changed = False
+            shown = item.get("tag_label") or item.get("tag") or "Notag"
+            if shown.lower() != label.lower():      # seulement si l'affichage change
+                changed = True
+                if apply:
+                    item["tag_label"] = label
+            if (item.get("tag") or "Notag") == "Notag" and primary and primary != "Notag":
+                changed = True
+                if apply:
+                    item["tag"] = primary
+            n += changed
+        if apply and n:
+            _save(items)
+    return n
+
 def remove_done(older_than_days: int = 7, source_filter: str = None):
     """
     Supprime les items terminés depuis plus de N jours.

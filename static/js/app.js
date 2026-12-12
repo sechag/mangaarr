@@ -540,16 +540,20 @@ async function pollTagFixStatus() {
   const summary = document.getElementById('tagfix-result-summary');
   const details = document.getElementById('tagfix-result-details');
   box.style.display = '';
-  if (!s.detected) {
+  const q = s.queue_detected || 0;
+  const qTxt = !q ? '' : (s.dry_run
+    ? ` · ${q} ligne(s) de la file d'attente à mettre à jour`
+    : ` · ${s.queue_updated || 0} ligne(s) de la file d'attente mise(s) à jour`);
+  if (!s.detected && !q) {
     summary.textContent = '✓ Aucun fichier à corriger.';
     summary.style.color = 'var(--success)';
     details.innerHTML = '';
     return;
   }
   summary.style.color = '';
-  summary.textContent = s.dry_run
+  summary.textContent = (s.dry_run
     ? `${s.detected} fichier(s) à renommer (analyse seule — rien n'a été modifié)`
-    : `${s.repaired} / ${s.detected} fichier(s) renommé(s)` + (s.errors?.length ? ` — ${s.errors.length} erreur(s)` : '');
+    : `${s.repaired} / ${s.detected} fichier(s) renommé(s)` + (s.errors?.length ? ` — ${s.errors.length} erreur(s)` : '')) + qTxt;
   const icon = { detected: '🔎', repaired: '✅', error: '❌' };
   details.innerHTML = (s.files || []).map(f => `
     <div style="padding:5px 16px;border-bottom:1px solid var(--border)">
@@ -1509,7 +1513,7 @@ function _renderQueueRow(item, _itemIdx) {
       <td>${seriesLink}</td>
       <td class="queue-filename" title="${esc(item.filename)}">${esc((item.filename||'').substring(0,60))}${(item.filename||'').length>60?'…':''}</td>
       <td class="queue-tome">${tomeNum}${editTomeBtn}</td>
-      <td><span style="font-size:11px;color:var(--text-dim)">${esc(item.tag||'')}</span></td>
+      <td><span style="font-size:11px;color:var(--text-dim)">${esc(item.tag_label||item.tag||'')}</span></td>
       <td style="font-size:11px;color:var(--text-dim);white-space:nowrap">${_fmtDate(item.added_at)}</td>
       <td style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="status-pill ${statusCls}">${statusLbl}</span>${emulePendingBtn}${infoBtn}</td>
     </tr>`;
@@ -3817,7 +3821,7 @@ function renderTelegramQueueTable(items) {
       <td><a href="/series/${esc(item.series_slug || '')}" style="color:var(--text)">${esc(item.series_name || '?')}</a></td>
       <td style="font-size:11px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(item.filename || '')}">${esc(item.filename || '—')}</td>
       <td>${esc(item.tome_number || '?')}</td>
-      <td>${item.tag && item.tag !== 'Notag' ? `<span style="background:var(--accent-dim,#1a3a3a);color:var(--accent);border-radius:4px;padding:1px 5px;font-size:10px">${esc(item.tag)}</span>` : '<span style="color:var(--text-dim);font-size:11px">Notag</span>'}</td>
+      <td>${item.tag && item.tag !== 'Notag' ? `<span style="background:var(--accent-dim,#1a3a3a);color:var(--accent);border-radius:4px;padding:1px 5px;font-size:10px">${esc(item.tag_label||item.tag)}</span>` : '<span style="color:var(--text-dim);font-size:11px">Notag</span>'}</td>
       <td>${ch}</td>
       <td style="font-size:11px;color:var(--text-dim);white-space:nowrap">${_fmtDate(item.added_at)}</td>
       <td style="color:${statusColor};font-size:12px">${statusLabel}</td>

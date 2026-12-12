@@ -1978,6 +1978,7 @@ _tagfix_task = {
     "running": False, "dry_run": False, "label": "",
     "current": "", "done": 0, "total": 0,
     "detected": 0, "repaired": 0, "errors": [], "files": [],
+    "queue_detected": 0, "queue_updated": 0,
 }
 
 
@@ -2070,6 +2071,29 @@ def _tagfix_candidates(lib_root: str, history_idx: dict = None) -> list:
     return out
 
 
+def _tagfix_file_index(overrides: dict = None) -> dict:
+    """
+    {nom de fichier en minuscules: (tags complets, tag principal)} pour tous les
+    CBZ au format MangaArr de la bibliothèque. overrides : {ancien nom: nouveau nom}
+    pour simuler des renommages (analyse sans modification).
+    """
+    overrides = {k.lower(): v for k, v in (overrides or {}).items()}
+    idx = {}
+    for lib in lib_mgr.get_libraries():
+        for root, _, fns in os.walk(lib["path"]):
+            for fn in fns:
+                if not fn.lower().endswith(".cbz"):
+                    continue
+                eff = overrides.get(fn.lower(), fn)
+                raw = renamer.extract_tag_part(eff)
+                if not raw or raw.strip().lower() == "notag":
+                    continue
+                raw = raw.strip()
+                primary = profiles.detect_tag(raw)
+                idx[fn.lower()] = (raw, primary)
+    return idx
+
+
 @app.route("/api/media/tagfix-scan", methods=["POST"])
 def api_tagfix_scan():
     """
@@ -2086,6 +2110,7 @@ def api_tagfix_scan():
         _tagfix_task.update(
             running=True, dry_run=dry_run, label="Analyse de la collection…",
             current="", done=0, total=0, detected=0, repaired=0, errors=[], files=[],
+            queue_detected=0, queue_updated=0,
         )
 
     def _run():
@@ -2102,8 +2127,11 @@ def api_tagfix_scan():
                         "origin": c["origin"], "origin_name": c["origin_name"]} for c in cands],
             )
             if dry_run:
-                _set_tagfix(running=False,
-                            label=f"Analyse terminée — {len(cands)} fichier(s) à renommer")
+                qn = queue_manager.sync_tag_labels(
+                    _tagfix_file_index({c["filename"]: c["new_filename"] for c in cands}), apply=False)
+                _set_tagfix(running=False, queue_detected=qn,
+                            label=f"Analyse terminée — {len(cands)} fichier(s) à renommer, "
+                                  f"{qn} ligne(s) de la file d'attente à mettre à jour")
                 return
             repaired, errors = 0, []
             for i, c in enumerate(cands):
@@ -2130,8 +2158,10 @@ def api_tagfix_scan():
                     entry["status"], entry["message"] = "error", str(e)
                     errors.append(f"{c['filename']}: {e}")
                 _set_tagfix(repaired=repaired, errors=errors, done=i + 1)
-            _set_tagfix(running=False, current="",
-                        label=f"Terminé — {repaired} fichier(s) renommé(s)"
+            qn = queue_manager.sync_tag_labels(_tagfix_file_index(), apply=True)
+            _set_tagfix(running=False, current="", queue_detected=qn, queue_updated=qn,
+                        label=f"Terminé — {repaired} fichier(s) renommé(s), "
+                              f"{qn} ligne(s) de la file d'attente mise(s) à jour"
                               + (f", {len(errors)} erreur(s)" if errors else ""))
         except Exception as e:
             _set_tagfix(running=False, label=f"Erreur : {e}")
