@@ -167,7 +167,8 @@ def update_history_dest(old_path: str, new_path: str):
 def sync_tag_labels(index: dict, apply: bool = False) -> int:
     """
     Aligne le tag affiché des tomes terminés sur le nom du fichier final.
-    index : {nom de fichier final en minuscules: (tags complets, tag principal)}.
+    index : {(dossier de la série, nom de fichier final) en minuscules: (tags complets, tag principal)}.
+    Les lignes d'historique sans dest_path sont ignorées.
     - tag_label reçoit les tags complets (ex. "TONER-Paprika") pour l'affichage ;
     - tag n'est corrigé que s'il était vide ou « Notag ».
     Retourne le nombre de lignes concernées.
@@ -177,8 +178,11 @@ def sync_tag_labels(index: dict, apply: bool = False) -> int:
         items = _load()
         for item in items:
             h = item.get("history") or {}
-            fn = (h.get("dest_filename") or os.path.basename(h.get("dest_path", "") or "")).lower()
-            entry = index.get(fn) if fn else None
+            dp = h.get("dest_path") or ""
+            entry = None
+            if dp:
+                entry = index.get((os.path.basename(os.path.dirname(os.path.normpath(dp))).lower(),
+                                   os.path.basename(dp).lower()))
             if not entry:
                 continue
             label, primary = entry

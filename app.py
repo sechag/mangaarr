@@ -1987,20 +1987,30 @@ def _set_tagfix(**kw):
         _tagfix_task.update(kw)
 
 
+def _tagfix_key(directory: str, filename: str) -> tuple:
+    """
+    Clé d'un fichier de la bibliothèque : (dossier qui le contient, nom du fichier).
+    Le nom seul ne suffit pas : « Tome 03 (Paprika+).cbz » existe dans chaque série.
+    """
+    return (os.path.basename(os.path.normpath(directory)).lower(), filename.lower())
+
+
 def _tagfix_history_index() -> dict:
     """
     Noms d'origine connus par l'historique des tomes (queue.json), indexés par
-    nom de fichier final : {dest_filename en minuscules: [noms d'origine]}.
+    (dossier de la série, nom de fichier final) -> [noms d'origine].
+    Une entrée sans dest_path n'est jamais utilisée (rapprochement impossible à fiabiliser).
     """
     idx = {}
     for item in queue_manager.get_queue():
         h = item.get("history") or {}
-        dest = (h.get("dest_filename") or os.path.basename(h.get("dest_path", "") or "")).lower()
-        if not dest:
+        dest_path = h.get("dest_path") or ""
+        if not dest_path:
             continue
+        key = _tagfix_key(os.path.dirname(dest_path), os.path.basename(dest_path))
         for n in (h.get("source_file"), item.get("filename")):
-            if n and n not in idx.setdefault(dest, []):
-                idx[dest].append(n)
+            if n and n not in idx.setdefault(key, []):
+                idx[key].append(n)
     return idx
 
 
@@ -2046,7 +2056,7 @@ def _tagfix_candidates(lib_root: str, history_idx: dict = None) -> list:
                         sources.append((tags, "cbz", "dossier interne du CBZ"))
                 except Exception:
                     pass
-                for name in history_idx.get(fn.lower(), []):
+                for name in history_idx.get(_tagfix_key(root, fn), []):
                     tags = profiles.detect_tags(name)
                     if tags:
                         sources.append((tags, "historique", name))
@@ -2077,20 +2087,21 @@ def _tagfix_file_index(overrides: dict = None) -> dict:
     CBZ au format MangaArr de la bibliothèque. overrides : {ancien nom: nouveau nom}
     pour simuler des renommages (analyse sans modification).
     """
-    overrides = {k.lower(): v for k, v in (overrides or {}).items()}
+    overrides = overrides or {}          # {(dossier, ancien nom): nouveau nom}
     idx = {}
     for lib in lib_mgr.get_libraries():
         for root, _, fns in os.walk(lib["path"]):
             for fn in fns:
                 if not fn.lower().endswith(".cbz"):
                     continue
-                eff = overrides.get(fn.lower(), fn)
+                key = _tagfix_key(root, fn)
+                eff = overrides.get(key, fn)
                 raw = renamer.extract_tag_part(eff)
                 if not raw or raw.strip().lower() == "notag":
                     continue
                 raw = raw.strip()
                 primary = profiles.detect_tag(raw)
-                idx[fn.lower()] = (raw, primary)
+                idx[key] = (raw, primary)
     return idx
 
 
@@ -2128,7 +2139,8 @@ def api_tagfix_scan():
             )
             if dry_run:
                 qn = queue_manager.sync_tag_labels(
-                    _tagfix_file_index({c["filename"]: c["new_filename"] for c in cands}), apply=False)
+                    _tagfix_file_index({_tagfix_key(os.path.dirname(c["path"]), c["filename"]): c["new_filename"]
+                                        for c in cands}), apply=False)
                 _set_tagfix(running=False, queue_detected=qn,
                             label=f"Analyse terminée — {len(cands)} fichier(s) à renommer, "
                                   f"{qn} ligne(s) de la file d'attente à mettre à jour")
